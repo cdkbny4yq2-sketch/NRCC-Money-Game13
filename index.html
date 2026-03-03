@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>NRCC Money Game</title>
+
+<style>
+*{box-sizing:border-box;}
+html,body{
+  margin:0;
+  padding:0;
+  overflow-x:hidden;
+  background:#111;
+  color:#fff;
+  font-family:-apple-system;
+}
+
+.header{
+  background:#1e1e1e;
+  padding:10px;
+  text-align:center;
+  font-weight:bold;
+}
+
+.section{padding:10px;}
+.card{
+  background:#1e1e1e;
+  padding:8px;
+  border-radius:10px;
+  margin-bottom:8px;
+}
+
+input,select,button{
+  width:100%;
+  margin:4px 0;
+  padding:6px;
+  border:none;
+  border-radius:6px;
+  font-size:14px;
+}
+
+button{background:#333;color:white;}
+button.primary{background:#2ecc71;color:black;font-weight:bold;}
+
+.row{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:8px;
+}
+
+.score-btn{
+  width:32px;
+  height:32px;
+  font-size:16px;
+  border-radius:8px;
+}
+
+.score-display{
+  width:32px;
+  text-align:center;
+  font-weight:bold;
+}
+
+.small{
+  font-size:11px;
+  color:#aaa;
+  text-align:center;
+}
+
+.result{
+  text-align:center;
+  padding:10px;
+  font-weight:bold;
+}
+
+.skin-win{
+  background:#2ecc71;
+  color:black;
+  font-weight:bold;
+}
+
+.live-match{
+  background:#222;
+  padding:6px;
+  margin-bottom:8px;
+  border-radius:8px;
+  font-size:12px;
+  text-align:center;
+}
+</style>
+</head>
+
+<body>
+
+<div class="header">
+North Ridge CC – North Course
+</div>
+
+<div class="section" id="setup">
+
+<h3>Tee Selection</h3>
+<select id="teeSelect">
+  <option>Championship</option>
+  <option>Blue</option>
+  <option selected>White</option>
+  <option>Orange</option>
+  <option>Silver</option>
+  <option>Red</option>
+</select>
+
+<h3>Players (4 or 6)</h3>
+<div id="playerInputs"></div>
+<button onclick="addPlayer()">Add Player</button>
+<button class="primary" onclick="startRound()">Start Round</button>
+
+</div>
+
+<div class="section" id="round" style="display:none;">
+
+<div id="holeHeader"></div>
+<div id="liveMatch"></div>
+<div id="playersArea"></div>
+<div id="holeResult" class="result"></div>
+
+<button onclick="prevHole()">Previous Hole</button>
+<button class="primary" onclick="nextHole()">Next Hole</button>
+
+</div>
+
+<script>
+
+const pars=[5,4,3,4,5,3,4,3,5,4,3,4,4,4,5,4,3,5];
+const strokeIndex=[10,4,12,2,14,18,16,6,8,13,15,3,1,17,7,5,9,11];
+
+let players=[];
+let adjusted=[];
+let currentHole=0;
+let selectedTee="White";
+let scores=[];
+let dots=[];
+
+function addPlayer(){
+  document.getElementById("playerInputs").innerHTML+=`
+  <div class="card">
+    <input placeholder="Player Name" class="name">
+    <input placeholder="Course Handicap" type="number" class="hcp">
+  </div>`;
+}
+
+addPlayer();addPlayer();addPlayer();addPlayer();
+
+function startRound(){
+
+  selectedTee=document.getElementById("teeSelect").value;
+  players=[];
+  currentHole=0;
+
+  const names=document.querySelectorAll(".name");
+  const hcps=document.querySelectorAll(".hcp");
+
+  for(let i=0;i<names.length;i++){
+    if(names[i].value.trim()!==""){
+      players.push({
+        name:names[i].value,
+        hcp:parseInt(hcps[i].value)
+      });
+    }
+  }
+
+  if(players.length!==4 && players.length!==6){
+    alert("Must be 4 or 6 players.");
+    return;
+  }
+
+  const low=Math.min(...players.map(p=>p.hcp));
+  adjusted=players.map(p=>p.hcp-low);
+
+  scores=Array(18).fill().map(()=>Array(players.length).fill(0));
+  dots=Array(18).fill().map(()=>Array(players.length).fill(0));
+
+  for(let i=0;i<players.length;i++){
+    scores[0][i]=pars[0];
+  }
+
+  document.getElementById("setup").style.display="none";
+  document.getElementById("round").style.display="block";
+
+  renderHole();
+}
+
+/* =========================
+   TEAM ROTATION
+========================= */
+
+function getTeams(hole){
+
+  if(players.length===4){
+    return [[0,1],[2,3]];
+  }
+
+  if(players.length===6){
+
+    if(hole<6) return [[0,1],[2,3]];
+    if(hole<12) return [[0,2],[1,4]];
+    return [[0,3],[1,5]];
+  }
+}
+
+/* =========================
+   LIVE MATCH
+========================= */
+
+function calculateLiveMatch(){
+
+  let segments=[0,0,0];
+
+  for(let h=0;h<=currentHole;h++){
+
+    const teams=getTeams(h);
+    const nets=players.map((p,i)=>{
+      const stroke=adjusted[i]>=strokeIndex[h]?1:0;
+      return scores[h][i]-stroke;
+    });
+
+    let allNets=[...nets].sort((a,b)=>a-b);
+    let low1=allNets[0];
+    let low2=allNets[1];
+
+    const teamA=teams[0];
+    const teamB=teams[1];
+
+    let aCount=teamA.filter(i=>nets[i]===low1 || nets[i]===low2).length;
+    let bCount=teamB.filter(i=>nets[i]===low1 || nets[i]===low2).length;
+
+    if(aCount>bCount) segments[Math.floor(h/6)]++;
+    if(bCount>aCount) segments[Math.floor(h/6)]--;
+  }
+
+  return segments;
+}
+
+function renderLiveMatch(){
+
+  const seg=calculateLiveMatch();
+  let html="<div class='live-match'>";
+
+  seg.forEach((s,i)=>{
+    if(s>0) html+="Segment "+(i+1)+": Team A +" + s + " | ";
+    if(s<0) html+="Segment "+(i+1)+": Team B +" + Math.abs(s) + " | ";
+    if(s===0) html+="Segment "+(i+1)+": Even | ";
+  });
+
+  html+="</div>";
+  document.getElementById("liveMatch").innerHTML=html;
+}
+
+/* =========================
+   SKINS
+========================= */
+
+function calculateSkins(){
+
+  let totals=Array(players.length).fill(0);
+  let holeWinners=Array(18).fill(null);
+
+  for(let h=0;h<18;h++){
+
+    if(scores[h][0]===0) continue;
+
+    const nets=players.map((p,i)=>{
+      const stroke=adjusted[i]>=strokeIndex[h]?1:0;
+      return scores[h][i]-stroke;
+    });
+
+    const low=Math.min(...nets);
+    const winners=nets.map((n,i)=>n===low?i:null).filter(i=>i!==null);
+
+    if(winners.length===1){
+      totals[winners[0]]++;
+      holeWinners[h]=winners[0];
+    }
+  }
+
+  return {totals,holeWinners};
+}
+
+/* ========================= */
+
+function renderHole(){
+
+  renderLiveMatch();
+
+  const hole=currentHole;
+
+  document.getElementById("holeHeader").innerHTML=`
+  <div style="text-align:center;font-size:16px;">
+    Hole ${hole+1}
+  </div>
+  <div class="small">
+    Tee: ${selectedTee} | Par ${pars[hole]} | SI ${strokeIndex[hole]}
+  </div>`;
+
+  const area=document.getElementById("playersArea");
+  area.innerHTML="";
+
+  players.forEach((p,i)=>{
+
+    const stroke=adjusted[i]>=strokeIndex[hole]?1:0;
+    const net=scores[hole][i]-stroke;
+
+    area.innerHTML+=`
+    <div class="card">
+      <div style="text-align:center;font-weight:bold;">
+        ${p.name}
+      </div>
+      <div class="small">
+        Net ${net}
+      </div>
+
+      <div class="row">
+        <button class="score-btn" onclick="changeScore(${i},-1)">−</button>
+        <div class="score-display">${scores[hole][i]}</div>
+        <button class="score-btn" onclick="changeScore(${i},1)">+</button>
+      </div>
+    </div>`;
+  });
+}
+
+function changeScore(i,val){
+  scores[currentHole][i]+=val;
+  if(scores[currentHole][i]<1) scores[currentHole][i]=1;
+  renderHole();
+}
+
+function nextHole(){
+  if(currentHole<17){
+    currentHole++;
+    for(let i=0;i<players.length;i++){
+      if(scores[currentHole][i]===0)
+        scores[currentHole][i]=pars[currentHole];
+    }
+    renderHole();
+  }else{
+    showSummary();
+  }
+}
+
+function prevHole(){
+  if(currentHole>0){
+    currentHole--;
+    renderHole();
+  }
+}
+
+/* =========================
+   SUMMARY
+========================= */
+
+function showSummary(){
+
+  const skinsData=calculateSkins();
+  const match=calculateLiveMatch();
+
+  let html="<div style='font-size:18px;text-align:center;'>Final Scorecard</div><br>";
+  html+="<table style='width:100%;font-size:11px;border-collapse:collapse;'>";
+
+  html+="<tr><th>Hole</th>";
+  players.forEach(p=> html+="<th>"+p.name+"</th>");
+  html+="</tr>";
+
+  for(let h=0;h<18;h++){
+
+    html+="<tr>";
+    html+="<td>"+(h+1)+"</td>";
+
+    players.forEach((p,i)=>{
+      const winner=skinsData.holeWinners[h]===i;
+      html+="<td class='"+(winner?"skin-win":"")+"'>"+scores[h][i]+"</td>";
+    });
+
+    html+="</tr>";
+  }
+
+  html+="</table><br>";
+
+  players.forEach((p,i)=>{
+    html+=p.name+" — Skins: "+skinsData.totals[i]+"<br>";
+  });
+
+  html+="<br><b>6-Hole Results</b><br>";
+  match.forEach((m,i)=>{
+    if(m>0) html+="Segment "+(i+1)+": Team A Wins<br>";
+    if(m<0) html+="Segment "+(i+1)+": Team B Wins<br>";
+    if(m===0) html+="Segment "+(i+1)+": Push<br>";
+  });
+
+  document.getElementById("round").innerHTML=html;
+}
+
+</script>
+
+</body>
+</html>
